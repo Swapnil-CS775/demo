@@ -1,0 +1,61 @@
+@model ClinicAppointmentSystem.Models.Appointment
+@{
+    ViewData["Title"] = "Appointment Details";
+    var isProcessing = Model.StatusCode == (byte)AppointmentStatus.Processing;
+    var latest = Model.CancellationRequests.OrderByDescending(x => x.RequestedAtUtc).ThenByDescending(x => x.Id).FirstOrDefault();
+    var pending = latest?.StatusCode == (byte)CancellationRequestStatus.Pending;
+    var canCancel = !pending && Model.StatusCode == (byte)AppointmentStatus.Confirmed && Model.Slot.StartsAtUtc > Clock.Now;
+}
+<div class="page-heading">
+    <h1>Appointment Details</h1>
+    <a class="button secondary" asp-action="Appointments">My Appointments</a>
+</div>
+<section class="panel padded" data-booking-details
+         data-status-url="@(isProcessing ? Url.Action("BookingStatus", new { id = Model.Id }) : null)">
+    <dl class="patient-details">
+        <div><dt>Doctor</dt><dd>@Model.Slot.Doctor.DisplayName</dd></div>
+        <div><dt>Specialty</dt><dd>@Model.Slot.Doctor.Specialty.Name</dd></div>
+        <div><dt>Consultation</dt><dd>@Clock.Display(Model.Slot.StartsAtUtc)–@Clock.Time(Model.Slot.EndsAtUtc)</dd></div>
+        <div><dt>Status</dt><dd><span class="status @ClinicRules.BookingClass(Model.StatusCode)">@ClinicRules.BookingLabel(Model.StatusCode)</span></dd></div>
+        <div><dt>Reason for visit</dt><dd class="patient-reason">@(Model.ReasonForVisit ?? "—")</dd></div>
+        @if (Model.AppointmentEvidence is { } evidence)
+        {
+            <div><dt>Medical record</dt><dd><a asp-action="DownloadRecord" asp-route-id="@Model.Id">@evidence.OriginalFileName</a></dd></div>
+        }
+        @if ((Model.CancellationReason ?? Model.DecisionReason ?? Model.RejectionReasonCode) is string reason)
+        {
+            <div><dt>Decision reason</dt><dd>@reason</dd></div>
+        }
+    </dl>
+    <div class="booking-progress">
+        <h2>Booking progress</h2>
+        <partial name="_Timeline" model="PatientTimeline.Booking(Model)" />
+    </div>
+    @if (latest is not null)
+    {
+        <h2>Cancellation progress</h2>
+        <partial name="_Timeline" model="PatientTimeline.Cancellation(latest)" />
+        @if (pending)
+        {
+            <p><span class="status pending">Awaiting admin approval</span></p>
+        }
+        <p><strong>Request reason</strong> @latest.RequestReason</p>
+        @if (!string.IsNullOrWhiteSpace(latest.DecisionReason))
+        {
+            <p><strong>Admin response</strong> @latest.DecisionReason</p>
+        }
+    }
+    @if (canCancel)
+    {
+        <details class="patient-cancel">
+            <summary class="button secondary">Request cancellation</summary>
+            <form asp-action="RequestCancellation" asp-route-id="@Model.Id" method="post" class="stack">
+                <div class="patient-full">
+                    <label for="cancellation-reason">Cancellation reason</label>
+                    <textarea id="cancellation-reason" name="Reason" rows="3" required maxlength="300"></textarea>
+                </div>
+                <button class="button danger" type="submit">Confirm cancellation request</button>
+            </form>
+        </details>
+    }
+</section>
